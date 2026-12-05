@@ -333,3 +333,6 @@ func (c *Client) PaneReady(ctx context.Context, pane string) (bool, error) {
 	}
 	return strings.TrimSpace(out) != "", nil
 }
+
+// Logs is true: pipe-pane copies a window's output to its log file.
+func (c *Client) Logs(string) bool { return true }

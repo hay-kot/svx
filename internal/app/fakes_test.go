@@ -54,6 +54,8 @@ type fakeMux struct {
 	dieOnStart map[string]int
 	// current is the session svx runs in, "" for outside tmux.
 	current string
+	// noLogs lists sessions whose windows cannot pipe to a log file.
+	noLogs map[string]bool
 }
 
 func newFakeMux(log *eventLog) *fakeMux {
@@ -160,6 +162,12 @@ func (m *fakeMux) KillWindow(_ context.Context, id string) error {
 
 func (m *fakeMux) Capture(context.Context, string, int) (string, error) { return "", nil }
 func (m *fakeMux) PaneReady(context.Context, string) (bool, error)      { return true, nil }
+
+func (m *fakeMux) Logs(session string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.noLogs[session]
+}
 
 func (m *fakeMux) markDead(session, name string, code int) {
 	m.mu.Lock()

@@ -85,7 +85,8 @@ type WindowSpec struct {
 	LogFile string
 }
 
-// Multiplexer is svx's view of tmux.
+// Multiplexer is svx's view of the terminal multiplexer that runs a
+// stack's windows: tmux, or terminals in a ktrlr session.
 type Multiplexer interface {
 	Version(ctx context.Context) (string, error)
 	// CurrentSession returns the session svx was run from, when it runs
@@ -105,6 +106,10 @@ type Multiplexer interface {
 	// PaneReady reports whether svx has finished setting up a pane's
 	// window: remain-on-exit, tags and the log pipe.
 	PaneReady(ctx context.Context, pane string) (bool, error)
+	// Logs reports whether windows in session can pipe their output to a
+	// log file. When they cannot, up turns settings.logs off for the stack
+	// and service output comes from Capture.
+	Logs(session string) bool
 }
 
 // Process is one row of the process table.
