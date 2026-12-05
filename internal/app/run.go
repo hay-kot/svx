@@ -30,7 +30,12 @@ type RunPlan struct {
 // that a signal ended as lost and starts a shell in its place, so a
 // stopped service would come back as a live shell. A program that exits on
 // its own is final, which the shim does after absorbing the stop signal.
-func superviseIn(env map[string]string) bool { return env["HC_TERMINAL_ID"] != "" }
+//
+// A tmux server started from an hc terminal passes HC_TERMINAL_ID on to
+// its panes, so a tmux pane, which always has TMUX_PANE, keeps the exec.
+func superviseIn(env map[string]string) bool {
+	return env["HC_TERMINAL_ID"] != "" && env["TMUX_PANE"] == ""
+}
 
 // PaneOwned lists variables a pane sets for itself, which must win over the
 // snapshot. The snapshot comes from wherever `svx up` ran, which may be

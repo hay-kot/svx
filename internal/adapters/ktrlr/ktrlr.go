@@ -10,6 +10,7 @@ package ktrlr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -120,7 +121,7 @@ type runParams struct {
 	Argv     []string          `json:"argv"`
 	Cwd      string            `json:"cwd,omitempty"`
 	Env      map[string]string `json:"env,omitempty"`
-	Name     string            `json:"name"`
+	Name     string            `json:"name,omitempty"`
 	Labels   map[string]string `json:"labels"`
 	NoParent bool              `json:"no_parent"`
 	NoNotify bool              `json:"no_notify"`
@@ -168,15 +169,11 @@ func (c *Client) StartWindow(ctx context.Context, spec app.WindowSpec) (string, 
 	if err != nil {
 		return "", err
 	}
-	name := spec.Name
-	if name == "" {
-		name = spec.Service
-	}
 	params := runParams{
 		Argv: spec.Command,
 		Cwd:  spec.Dir,
 		Env:  spec.Env,
-		Name: name,
+		Name: terminalName(spec),
 		Labels: map[string]string{
 			labelStack:   spec.Stack,
 			labelService: spec.Service,
@@ -188,10 +185,52 @@ func (c *Client) StartWindow(ctx context.Context, spec app.WindowSpec) (string, 
 		NoNotify: true,
 	}
 	var t terminal
-	if err := c.RPC.Call(ctx, "terminal.run", params, &t); err != nil {
+	err = c.RPC.Call(ctx, "terminal.run", params, &t)
+	if err != nil && params.Name != "" && badName(err) {
+		params.Name = ""
+		err = c.RPC.Call(ctx, "terminal.run", params, &t)
+	}
+	if err != nil {
 		return "", fmt.Errorf("starting %s in %s: %w", spec.Service, spec.Session, err)
 	}
 	return Prefix + t.Address, nil
+}
+
+// maxNameLen is the longest terminal name hc accepts.
+const maxNameLen = 32
+
+// terminalName is the hc name for a service's terminal, which is what its
+// tab shows. hc names are unique among live terminals across the whole
+// core and limited to 1-32 of a-z 0-9 - _ ., so the window name is
+// prefixed with the stack and folded into that alphabet. svx finds its
+// terminals by label, never by name, so a name is display only.
+func terminalName(spec app.WindowSpec) string {
+	name := spec.Name
+	if name == "" {
+		name = spec.Service
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(spec.Stack + "." + name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	out := strings.TrimLeft(b.String(), "-_.")
+	if len(out) > maxNameLen {
+		out = out[:maxNameLen]
+	}
+	return out
+}
+
+// badName reports hc refusing a terminal name: taken by another live
+// terminal, cut to a clash by maxNameLen, or not a valid name. StartWindow
+// then starts the terminal without one rather than fail the service.
+func badName(err error) bool {
+	re, ok := errors.AsType[*RPCError](err)
+	return ok && (re.Kind == "name_taken" || (re.Kind == "invalid_params" && strings.Contains(re.Message, "bad name")))
 }
 
 // tabID names the ktrlr tab a service's terminal goes in. ktrlr splits a

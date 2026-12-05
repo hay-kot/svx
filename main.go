@@ -244,7 +244,6 @@ func wire(deps *commands.Deps, cfg config.Config) error {
 	}
 	mux := &muxroute.Router{Tmux: tmux.FromEnv(), Ktrlr: ktrlr.FromEnv(), Prefer: prefer}
 	deps.Config = cfg
-	deps.Mux = mux
 	deps.App = &app.App{
 		Projects:   yamlproject.Repository{Projects: cfg.Projects},
 		Store:      store,

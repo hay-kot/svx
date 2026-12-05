@@ -483,6 +483,11 @@ func TestPlanRunEnvLayering(t *testing.T) {
 	if plan.Supervise {
 		t.Error("plan supervises in a tmux pane")
 	}
+
+	inherited := map[string]string{"TMUX": "pane-tmux", "TMUX_PANE": "%3", "HC_TERMINAL_ID": "t5"}
+	if plan, _ := a.PlanRun("shop--one", "api", 42, inherited); plan.Supervise {
+		t.Error("plan supervises in a tmux pane whose server started in an hc terminal")
+	}
 }
 
 func TestPlanRunInHCTerminalSupervisesAndKeepsItsOwnIDs(t *testing.T) {
@@ -698,5 +703,33 @@ func TestUpKeepsLogsWhereWindowsPipeOutput(t *testing.T) {
 	mustUp(t, a, UpRequest{Target: target("one")})
 	if f.mux.started[0].LogFile == "" {
 		t.Error("window spec has no LogFile")
+	}
+}
+
+// A stack whose multiplexer cannot be reached must not stop other stacks
+// from listing or starting.
+func TestUnreachableStackDoesNotBlockOthers(t *testing.T) {
+	a, f := newTestApp(t, testDef(svc("api", 8080)))
+	f.mux.addSession("ktrlr:s-1")
+	f.mux.current = "ktrlr:s-1"
+	mustUp(t, a, UpRequest{Target: target("one")})
+	f.mux.unreachable = map[string]error{"ktrlr:s-1": errors.New("hc connect: core not running")}
+
+	f.mux.current = "work"
+	two := mustUp(t, a, UpRequest{Target: target("two")})
+	if two.Stack.Slot == 0 {
+		t.Errorf("two took slot 0, which the unreachable stack may still hold")
+	}
+
+	views, err := a.List(t.Context())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	errs := map[string]error{}
+	for _, v := range views {
+		errs[v.Stack.ID.Stack] = v.Err
+	}
+	if errs["one"] == nil || errs["two"] != nil || len(views) != 2 {
+		t.Fatalf("views errs = %v, want only one unreachable", errs)
 	}
 }

@@ -185,6 +185,7 @@ Where the backends differ:
 - hc cannot pipe a terminal's output to a file, so `settings.logs` is turned off for a ktrlr stack with a warning. `svx logs` reads the terminal's history and `-f` is not available.
 - hc cannot rerun a command in a terminal, so `svx restart` and a repeat `up` of a dead service replace its terminal, and the tab, with a new one.
 - An exited service's terminal stays on record, with its exit code and history, until `svx down` removes it. ktrlr closes its tab when the program exits.
+- While ktrlr is not running, or `hc` is not on `PATH`, svx cannot ask about a ktrlr stack. `svx list` shows it as `unknown` with the reason, and it keeps its slot, so other stacks still list and start.
 - ktrlr keeps the terminals it shows as tabs, and hc replaces a program killed by a signal with a shell. So inside an hc terminal the `_run` shim stays the service's parent, absorbs the stop signal and exits normally, as it does when `retries` is set.
 
 ## Menu bar

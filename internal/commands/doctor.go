@@ -69,7 +69,9 @@ func (cmd *DoctorCmd) run(ctx context.Context, _ *cli.Command) error {
 	}
 
 	a := cmd.deps.App
-	cmd.backendChecks(ctx, add)
+	if b, ok := a.Mux.(backends); ok {
+		backendChecks(ctx, b, add)
+	}
 
 	if err := writable(a.Store.Dir()); err != nil {
 		add(checkFail, "state directory", fmt.Sprintf("%s: %v", a.Store.Dir(), err))
@@ -118,11 +120,18 @@ func (cmd *DoctorCmd) run(ctx context.Context, _ *cli.Command) error {
 	return nil
 }
 
+// backends is what doctor asks of the multiplexer router.
+type backends interface {
+	Active(ctx context.Context) (muxroute.Backend, error)
+	CurrentSession(ctx context.Context) (string, bool, error)
+	VersionOf(ctx context.Context, b muxroute.Backend) (string, error)
+	Preference() muxroute.Backend
+}
+
 // backendChecks reports where `svx up` would start a stack, then checks
 // the tools it needs. tmux is only required when svx is not in a ktrlr
 // session, and hc only when it is.
-func (cmd *DoctorCmd) backendChecks(ctx context.Context, add func(checkStatus, string, string)) {
-	mux := cmd.deps.Mux
+func backendChecks(ctx context.Context, mux backends, add func(checkStatus, string, string)) {
 	active, err := mux.Active(ctx)
 	if err != nil {
 		add(checkFail, "backend", err.Error())
@@ -132,7 +141,7 @@ func (cmd *DoctorCmd) backendChecks(ctx context.Context, add func(checkStatus, s
 		session, _, _ := mux.CurrentSession(ctx)
 		add(checkInfo, "backend", fmt.Sprintf("%s, session %s", active, session))
 	default:
-		add(checkInfo, "backend", fmt.Sprintf("not in a tmux pane or a ktrlr session (preference %s), svx up needs --session", mux.Prefer))
+		add(checkInfo, "backend", fmt.Sprintf("not in a tmux pane or a ktrlr session (preference %s), svx up needs --session", mux.Preference()))
 	}
 
 	missingTmux := checkFail

@@ -35,7 +35,11 @@ func (a *App) allocate(ctx context.Context, def domain.Definition, id domain.Ide
 		starting := a.starting(rec)
 		alive, err := a.stackAlive(ctx, &rec)
 		if err != nil {
-			return allocation{}, err
+			// A stack whose multiplexer cannot be reached, such as a ktrlr
+			// stack while ktrlr is not running, may still hold its ports.
+			// It keeps its slot rather than fail every other stack's up.
+			a.emit(Event{Kind: EventWarning, Service: "", Detail: fmt.Sprintf("cannot check %s, keeping its slot: %v", rec.ID, err), Elapsed: 0})
+			alive = true
 		}
 		if !alive && !starting {
 			continue

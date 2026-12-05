@@ -56,6 +56,9 @@ type fakeMux struct {
 	current string
 	// noLogs lists sessions whose windows cannot pipe to a log file.
 	noLogs map[string]bool
+	// unreachable makes Windows fail for a session, as for a ktrlr
+	// session while ktrlr is not running.
+	unreachable map[string]error
 }
 
 func newFakeMux(log *eventLog) *fakeMux {
@@ -138,6 +141,9 @@ func (m *fakeMux) RespawnWindow(_ context.Context, spec WindowSpec) error {
 func (m *fakeMux) Windows(_ context.Context, s, stack string) ([]Window, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.unreachable[s]; err != nil {
+		return nil, err
+	}
 	var out []Window
 	for _, w := range m.sessions[s] {
 		if w.stack == stack {

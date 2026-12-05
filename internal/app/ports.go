@@ -52,11 +52,12 @@ type StateStore interface {
 	Dir() string
 }
 
-// Window is one of a stack's tmux windows.
+// Window is one of a stack's windows: a tmux window, or an hc terminal in
+// a ktrlr session.
 type Window struct {
 	ID string
-	// Name is the service the window runs, from its @svx_service tag, not
-	// the tmux window name.
+	// Name is the service the window runs, from its service tag, not the
+	// window's display name.
 	Name     string
 	PanePID  int
 	Dead     bool
@@ -70,8 +71,8 @@ type WindowSpec struct {
 	// a session that may hold the user's own windows too.
 	Stack   string
 	Service string
-	// Name is the tmux window name StartWindow gives a new window. Empty
-	// uses Service. It is display only.
+	// Name is the display name StartWindow gives a new window. Empty uses
+	// Service. A backend may adjust it to fit its own naming rules.
 	Name string
 	// Window is the id of the window to respawn.
 	Window string
@@ -89,8 +90,8 @@ type WindowSpec struct {
 // stack's windows: tmux, or terminals in a ktrlr session.
 type Multiplexer interface {
 	Version(ctx context.Context) (string, error)
-	// CurrentSession returns the session svx was run from, when it runs
-	// in a pane on the same tmux server.
+	// CurrentSession returns the session svx was run from: a tmux session
+	// when it runs in a pane on the same tmux server, or a ktrlr session.
 	CurrentSession(ctx context.Context) (string, bool, error)
 	// HasSession reports whether a session with exactly this name exists.
 	HasSession(ctx context.Context, session string) (bool, error)

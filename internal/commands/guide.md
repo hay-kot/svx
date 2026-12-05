@@ -13,7 +13,7 @@ reference is at the end.
    checkout's stack, with real ports, without starting anything. Template
    errors name the key they came from.
 4. Run `svx up`, then `svx status`. Outside tmux and ktrlr, `svx up` needs
-   `--session <name>`, an existing tmux session to add the windows to. When a service fails, `svx logs <service>`
+   `--session <name>`, an existing tmux session or `ktrlr:<session id>` to add the windows to. When a service fails, `svx logs <service>`
    shows why.
 5. `svx down` stops the stack.
 

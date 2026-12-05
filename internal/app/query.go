@@ -33,7 +33,7 @@ func (a *App) Env(ctx context.Context, t Target, service string) (map[string]str
 // Preview renders the stack without starting anything. A running stack
 // keeps its recorded slot and session. Otherwise the slot is what `up` would
 // pick right now, though nothing is reserved, and the session is the one svx
-// runs in, empty outside tmux.
+// runs in, empty outside tmux and ktrlr.
 func (a *App) Preview(ctx context.Context, t Target) (domain.Stack, []string, error) {
 	r, err := a.resolve(ctx, t, true)
 	if err != nil {
@@ -68,7 +68,7 @@ func (a *App) Preview(ctx context.Context, t Target) (domain.Stack, []string, er
 }
 
 // ServiceLog says where to read a service's output: File when logs are on,
-// else Scrollback, the window's tmux history.
+// else Scrollback, the window's history in tmux or hc.
 type ServiceLog struct {
 	File       string
 	Scrollback string

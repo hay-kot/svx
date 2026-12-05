@@ -71,6 +71,9 @@ func (r *Router) candidates() []Backend {
 	return []Backend{Tmux, Ktrlr}
 }
 
+// Preference is the backend new stacks prefer.
+func (r *Router) Preference() Backend { return r.Prefer }
+
 // Active names the backend CurrentSession picks, and "" outside all of
 // them.
 func (r *Router) Active(ctx context.Context) (Backend, error) {

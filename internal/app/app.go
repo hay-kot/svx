@@ -155,11 +155,9 @@ func (a *App) checkoutStack(ctx context.Context, project, root string) (string, 
 			continue
 		}
 		if rec.Status == domain.StackUp {
-			ok, err := a.stackAlive(ctx, &rec)
-			if err != nil {
-				return "", err
-			}
-			if ok {
+			// A stack whose multiplexer cannot be reached counts as known
+			// but not running; commands that act on it report the error.
+			if ok, err := a.stackAlive(ctx, &rec); err == nil && ok {
 				alive = append(alive, rec)
 			}
 		}
@@ -213,8 +211,8 @@ func noStack(id domain.Identity) error {
 	return usage(fmt.Errorf("no stack %s on record, start it with `svx up`", id))
 }
 
-// startGrace covers the gap between `up` saving a record and tmux having the
-// session: the record is written under the lock, the session only once the
+// startGrace covers the gap between `up` saving a record and the
+// multiplexer having the session: the record is written under the lock, the session only once the
 // first window starts. A record inside the grace still holds its slot, and
 // is not marked down on disk, so a concurrent `up` cannot take the same slot.
 const startGrace = 30 * time.Second
@@ -224,9 +222,9 @@ func (a *App) starting(stack domain.Stack) bool {
 }
 
 // stackWindows lists a stack's windows. The stack is alive while its session
-// holds at least one. When a record says up but tmux disagrees, the stack
-// reads as down, and outside the start grace the record is marked down too.
-// tmux is the source of truth.
+// holds at least one. When a record says up but the multiplexer disagrees,
+// the stack reads as down, and outside the start grace the record is marked
+// down too. The multiplexer is the source of truth.
 func (a *App) stackWindows(ctx context.Context, stack *domain.Stack) ([]Window, bool, error) {
 	var windows []Window
 	if stack.Session != "" {

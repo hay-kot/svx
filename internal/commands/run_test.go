@@ -66,3 +66,19 @@ func TestRunWithRetriesNoRetryAfterStop(t *testing.T) {
 		t.Fatalf("runs = %d, want 1", runs())
 	}
 }
+
+func TestExecsOnlyWithoutRetriesOrSupervision(t *testing.T) {
+	tests := []struct {
+		plan app.RunPlan
+		want bool
+	}{
+		{plan: app.RunPlan{Retries: 0, Supervise: false}, want: true},
+		{plan: app.RunPlan{Retries: 0, Supervise: true}, want: false},
+		{plan: app.RunPlan{Retries: 2, Supervise: false}, want: false},
+	}
+	for _, tt := range tests {
+		if got := execs(tt.plan); got != tt.want {
+			t.Errorf("execs(%+v) = %v, want %v", tt.plan, got, tt.want)
+		}
+	}
+}

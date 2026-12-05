@@ -109,7 +109,7 @@ func Build(views []app.StackView) Menu {
 	var m Menu
 	for _, v := range views {
 		s := v.Stack
-		if s.Status != domain.StackUp || !s.Settings.MenuBar {
+		if s.Status != domain.StackUp || !s.Settings.MenuBar || v.Err != nil {
 			continue
 		}
 		m.Running++

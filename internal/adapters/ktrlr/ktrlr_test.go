@@ -22,14 +22,20 @@ type fakeCaller struct {
 	calls   []call
 	results map[string]string
 	errs    map[string]error
+	// queued errors are returned, one per call, before errs and results.
+	queued map[string][]error
 }
 
 func newFakeCaller() *fakeCaller {
-	return &fakeCaller{results: map[string]string{}, errs: map[string]error{}}
+	return &fakeCaller{results: map[string]string{}, errs: map[string]error{}, queued: map[string][]error{}}
 }
 
 func (f *fakeCaller) Call(_ context.Context, method string, params, result any) error {
 	f.calls = append(f.calls, call{method: method, params: params})
+	if q := f.queued[method]; len(q) > 0 {
+		f.queued[method] = q[1:]
+		return q[0]
+	}
 	if err := f.errs[method]; err != nil {
 		return err
 	}
@@ -51,7 +57,10 @@ func (f *fakeCaller) methods() []string {
 	return out
 }
 
-const testStack = "shop--a"
+const (
+	testStack = "shop--a"
+	runMethod = "terminal.run"
+)
 
 func newTestClient(rpc Caller, env map[string]string) *Client {
 	return &Client{RPC: rpc, Bin: "hc", Getenv: func(k string) string { return env[k] }}
@@ -78,7 +87,7 @@ func TestCurrentSession(t *testing.T) {
 
 func TestStartWindowLabelsTheTerminalAsATab(t *testing.T) {
 	rpc := newFakeCaller()
-	rpc.results["terminal.run"] = `{"address":"t5m","pid":42,"state":"live"}`
+	rpc.results[runMethod] = `{"address":"t5m","pid":42,"state":"live"}`
 	c := newTestClient(rpc, nil)
 
 	id, err := c.StartWindow(t.Context(), app.WindowSpec{
@@ -101,7 +110,7 @@ func TestStartWindowLabelsTheTerminalAsATab(t *testing.T) {
 		Argv: []string{"/bin/svx", "_run", testStack, "web"},
 		Cwd:  "/src/shop",
 		Env:  map[string]string{"SVX_STATE_DIR": "/state"},
-		Name: "shop.web",
+		Name: "shop--a.shop.web",
 		Labels: map[string]string{
 			"svx.stack":   testStack,
 			"svx.service": "web",
@@ -112,19 +121,19 @@ func TestStartWindowLabelsTheTerminalAsATab(t *testing.T) {
 		NoParent: true,
 		NoNotify: true,
 	}
-	if len(rpc.calls) != 1 || rpc.calls[0].method != "terminal.run" || !reflect.DeepEqual(rpc.calls[0].params, want) {
+	if len(rpc.calls) != 1 || rpc.calls[0].method != runMethod || !reflect.DeepEqual(rpc.calls[0].params, want) {
 		t.Fatalf("calls = %+v", rpc.calls)
 	}
 }
 
-func TestStartWindowNamesTheTerminalAfterTheServiceByDefault(t *testing.T) {
+func TestStartWindowNamesTheTerminalAfterStackAndService(t *testing.T) {
 	rpc := newFakeCaller()
-	rpc.results["terminal.run"] = `{"address":"t1"}`
+	rpc.results[runMethod] = `{"address":"t1"}`
 	c := newTestClient(rpc, nil)
 	if _, err := c.StartWindow(t.Context(), app.WindowSpec{Session: "ktrlr:s", Stack: "p--s", Service: "api"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := rpc.calls[0].params.(runParams); !ok || got.Name != "api" {
+	if got, ok := rpc.calls[0].params.(runParams); !ok || got.Name != "p--s.api" {
 		t.Fatalf("params = %+v", rpc.calls[0].params)
 	}
 }
@@ -215,13 +224,13 @@ func TestKillWindowReportsOtherErrors(t *testing.T) {
 
 func TestRespawnWindowReplacesTheTerminal(t *testing.T) {
 	rpc := newFakeCaller()
-	rpc.results["terminal.run"] = `{"address":"t9"}`
+	rpc.results[runMethod] = `{"address":"t9"}`
 	c := newTestClient(rpc, nil)
 	err := c.RespawnWindow(t.Context(), app.WindowSpec{Session: "ktrlr:s", Stack: "p--s", Service: "web", Window: "ktrlr:t7"})
 	if err != nil {
 		t.Fatalf("RespawnWindow: %v", err)
 	}
-	if got := rpc.methods(); !slices.Equal(got, []string{"terminal.kill", "terminal.rm", "terminal.run"}) {
+	if got := rpc.methods(); !slices.Equal(got, []string{"terminal.kill", "terminal.rm", runMethod}) {
 		t.Fatalf("methods = %v", got)
 	}
 }
@@ -309,5 +318,57 @@ func TestCoreEnv(t *testing.T) {
 		if !slices.Equal(session, []string{tt.want}) {
 			t.Errorf("coreEnv(%v) HC_SESSION = %v", tt.in, session)
 		}
+	}
+}
+
+func TestTerminalNameFitsHCRules(t *testing.T) {
+	tests := []struct {
+		spec app.WindowSpec
+		want string
+	}{
+		{spec: app.WindowSpec{Stack: "shop--a", Service: "web"}, want: "shop--a.web"},
+		{spec: app.WindowSpec{Stack: "shop--a", Service: "web", Name: "Shop: Web #1"}, want: "shop--a.shop--web--1"},
+		{spec: app.WindowSpec{Stack: "_x--a", Service: "db"}, want: "x--a.db"},
+		{spec: app.WindowSpec{Stack: "a-very-long-project--feature-branch", Service: "web"}, want: "a-very-long-project--feature-bra"},
+	}
+	for _, tt := range tests {
+		if got := terminalName(tt.spec); got != tt.want {
+			t.Errorf("terminalName(%+v) = %q, want %q", tt.spec, got, tt.want)
+		}
+	}
+}
+
+func TestStartWindowRetriesWithoutANameHCRefuses(t *testing.T) {
+	for _, refusal := range []*RPCError{
+		{Method: runMethod, Kind: "name_taken", Message: `a live terminal is already named "x"`},
+		{Method: runMethod, Kind: "invalid_params", Message: `bad name "t7": use 1-32 of a-z 0-9 - _ .`},
+	} {
+		rpc := newFakeCaller()
+		rpc.queued[runMethod] = []error{refusal}
+		rpc.results[runMethod] = `{"address":"t8"}`
+		c := newTestClient(rpc, nil)
+
+		id, err := c.StartWindow(t.Context(), app.WindowSpec{Session: "ktrlr:s", Stack: "p--s", Service: "web"})
+		if err != nil || id != "ktrlr:t8" {
+			t.Fatalf("%s: StartWindow = %q, %v", refusal.Kind, id, err)
+		}
+		if len(rpc.calls) != 2 {
+			t.Fatalf("%s: calls = %d, want a retry", refusal.Kind, len(rpc.calls))
+		}
+		if retry, _ := rpc.calls[1].params.(runParams); retry.Name != "" {
+			t.Errorf("%s: retry name = %q, want none", refusal.Kind, retry.Name)
+		}
+	}
+}
+
+func TestStartWindowDoesNotRetryOtherErrors(t *testing.T) {
+	rpc := newFakeCaller()
+	rpc.errs[runMethod] = &RPCError{Method: runMethod, Kind: "invalid_params", Message: "bad cwd"}
+	c := newTestClient(rpc, nil)
+	if _, err := c.StartWindow(t.Context(), app.WindowSpec{Session: "ktrlr:s", Stack: "p--s", Service: "web"}); err == nil {
+		t.Fatal("StartWindow hid an error")
+	}
+	if len(rpc.calls) != 1 {
+		t.Fatalf("calls = %d, want no retry", len(rpc.calls))
 	}
 }

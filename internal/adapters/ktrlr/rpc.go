@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"strings"
@@ -103,7 +104,7 @@ func (e Exec) Call(ctx context.Context, method string, params, result any) error
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		if _, ok := errors.AsType[*exec.Error](err); ok {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("hc is not installed or not on PATH: %w", err)
 		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
