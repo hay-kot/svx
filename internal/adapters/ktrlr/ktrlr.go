@@ -26,19 +26,24 @@ const Prefix = "ktrlr:"
 func Owns(s string) bool { return strings.HasPrefix(s, Prefix) }
 
 // Labels svx sets on its terminals. The svx ones find a stack's terminals;
-// the ktrlr ones make the app adopt the terminal as a tab.
+// the ktrlr ones make the app adopt the terminal as a tab. ktrlr.session
+// and ktrlr.terminal make the ktrl daemon list the terminal under its
+// session; ktrlr.role is left out because its values (agent, shell) do not
+// describe a service.
 //
 // ktrlr.keep=0 stops ktrlr from setting keep when it adopts the terminal,
 // so a service that a signal ends stays finished instead of turning into
 // a shell. ktrlr v0.1.36 and older ignore it, which is why the _run shim
 // still supervises in hc terminals (app.RunPlan.Supervise).
 const (
-	labelStack   = "svx.stack"
-	labelService = "svx.service"
-	labelSpace   = "ktrlr.space"
-	labelTab     = "ktrlr.tab"
-	labelSeen    = "ktrlr.seen"
-	labelKeep    = "ktrlr.keep"
+	labelStack    = "svx.stack"
+	labelService  = "svx.service"
+	labelSession  = "ktrlr.session"
+	labelTerminal = "ktrlr.terminal"
+	labelSpace    = "ktrlr.space"
+	labelTab      = "ktrlr.tab"
+	labelSeen     = "ktrlr.seen"
+	labelKeep     = "ktrlr.keep"
 )
 
 // captureAll is how many history lines Capture asks for when it wants all
@@ -181,12 +186,14 @@ func (c *Client) StartWindow(ctx context.Context, spec app.WindowSpec) (string, 
 		Env:  spec.Env,
 		Name: terminalName(spec),
 		Labels: map[string]string{
-			labelStack:   spec.Stack,
-			labelService: spec.Service,
-			labelSpace:   sid,
-			labelTab:     tabID(sid, spec.Stack, spec.Service),
-			labelSeen:    "0",
-			labelKeep:    "0",
+			labelStack:    spec.Stack,
+			labelService:  spec.Service,
+			labelSession:  sid,
+			labelTerminal: spec.Service,
+			labelSpace:    sid,
+			labelTab:      tabID(sid, spec.Stack, spec.Service),
+			labelSeen:     "0",
+			labelKeep:     "0",
 		},
 		NoParent: true,
 		NoNotify: true,

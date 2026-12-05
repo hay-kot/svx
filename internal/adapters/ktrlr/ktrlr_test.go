@@ -61,6 +61,7 @@ const (
 	testStack   = "shop--a"
 	runMethod   = "terminal.run"
 	testSession = "ktrlr:s"
+	testSpace   = "s-dd1"
 )
 
 func newTestClient(rpc Caller, env map[string]string) *Client {
@@ -74,7 +75,7 @@ func TestCurrentSession(t *testing.T) {
 		inside bool
 	}{
 		{env: "m-6rq/s-dd1", want: "ktrlr:s-dd1", inside: true},
-		{env: "s-dd1", want: "ktrlr:s-dd1", inside: true},
+		{env: testSpace, want: "ktrlr:s-dd1", inside: true},
 		{env: "", want: "", inside: false},
 	}
 	for _, tt := range tests {
@@ -86,7 +87,7 @@ func TestCurrentSession(t *testing.T) {
 	}
 }
 
-func TestStartWindowLabelsTheTerminalAsATab(t *testing.T) {
+func TestStartWindowLabelsTheTerminalAsASessionTab(t *testing.T) {
 	rpc := newFakeCaller()
 	rpc.results[runMethod] = `{"address":"t5m","pid":42,"state":"live"}`
 	c := newTestClient(rpc, nil)
@@ -113,12 +114,14 @@ func TestStartWindowLabelsTheTerminalAsATab(t *testing.T) {
 		Env:  map[string]string{"SVX_STATE_DIR": "/state"},
 		Name: "shop--a.shop.web",
 		Labels: map[string]string{
-			"svx.stack":   testStack,
-			"svx.service": "web",
-			"ktrlr.space": "s-dd1",
-			"ktrlr.tab":   "s-dd1:svx.shop--a.web",
-			"ktrlr.seen":  "0",
-			"ktrlr.keep":  "0",
+			"svx.stack":      testStack,
+			"svx.service":    "web",
+			"ktrlr.session":  testSpace,
+			"ktrlr.terminal": "web",
+			"ktrlr.space":    testSpace,
+			"ktrlr.tab":      "s-dd1:svx.shop--a.web",
+			"ktrlr.seen":     "0",
+			"ktrlr.keep":     "0",
 		},
 		NoParent: true,
 		NoNotify: true,
@@ -169,7 +172,7 @@ func TestWindowsMapsTerminalRecords(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Windows = %+v", got)
 	}
-	wantParams := listParams{All: true, Labels: map[string]string{"svx.stack": testStack, "ktrlr.space": "s-dd1"}}
+	wantParams := listParams{All: true, Labels: map[string]string{"svx.stack": testStack, "ktrlr.space": testSpace}}
 	if !reflect.DeepEqual(rpc.calls[0].params, wantParams) {
 		t.Fatalf("params = %+v", rpc.calls[0].params)
 	}
@@ -183,7 +186,7 @@ func TestHasSessionLooksForLiveTerminalsInTheSpace(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("HasSession = %v, %v", ok, err)
 	}
-	if want := (listParams{All: false, Labels: map[string]string{"ktrlr.space": "s-dd1"}}); !reflect.DeepEqual(rpc.calls[0].params, want) {
+	if want := (listParams{All: false, Labels: map[string]string{"ktrlr.space": testSpace}}); !reflect.DeepEqual(rpc.calls[0].params, want) {
 		t.Fatalf("params = %+v", rpc.calls[0].params)
 	}
 
