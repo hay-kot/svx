@@ -1,6 +1,6 @@
 # svx
 
-Runs a repo's dev services as tmux windows. `svx up` adds the windows to the tmux session you're in, or to one you name with `--session`. Each stack gets its own name, ports and variables, so several copies of one repo can run at once. tmux holds the processes, and a small state directory tells the menu bar what is running.
+Runs a repo's dev services as tmux windows, or as tabs in a [ktrlr](#ktrlr-sessions) session. `svx up` adds the windows to the tmux session you're in, or to one you name with `--session`. Inside ktrlr and outside tmux, each service gets a tab in your ktrlr session. Each stack gets its own name, ports and variables, so several copies of one repo can run at once. tmux or ktrlr holds the processes, and a small state directory tells the menu bar what is running.
 
 The design is in [SPEC.md](./SPEC.md). Where this implementation differs, the differences are listed under [Differences from the spec](#differences-from-the-spec).
 
@@ -10,7 +10,7 @@ The design is in [SPEC.md](./SPEC.md). Where this implementation differs, the di
 go install github.com/hay-kot/svx@latest
 ```
 
-Needs tmux 3.2 or newer. `svx doctor` checks. The macOS menu bar needs a build with cgo, which `go install` on a Mac is by default.
+Needs tmux 3.2 or newer, or `hc` on `PATH` inside a ktrlr session. `svx doctor` checks. The macOS menu bar needs a build with cgo, which `go install` on a Mac is by default.
 
 ## Quick start
 
@@ -131,6 +131,7 @@ Run `svx config` to see everything rendered for your stack without starting anyt
 
 ```yaml
 log_level: info
+backend: auto # auto, tmux or ktrlr: where a new stack starts; SVX_BACKEND overrides it
 menubar:
   enabled: true # false: `svx bar` exits at once, so the menu bar stays off
 projects: # svx.yaml files for repos that have none of their own
@@ -157,7 +158,7 @@ projects: # svx.yaml files for repos that have none of their own
 | `svx config`               | Print the rendered config                                                                               |
 | `svx bar`                  | Run the menu bar. `--install` starts it now and at login, `--uninstall` removes that                    |
 | `svx init`                 | Write a starter `svx.yaml`. `--stealth` ignores svx's files in `.git/info/exclude`, `svx.yaml` included |
-| `svx doctor`               | Check tmux, state, stale stacks and the menu bar                                                        |
+| `svx doctor`               | Check the backend (tmux or hc), state, stale stacks and the menu bar                                    |
 | `svx guide`                | Print the guide to writing `svx.yaml`                                                                   |
 
 Commands act on the current checkout's stack: the one running from it, else the one most recently started from it, else a new one named from the checkout path. `--name` (or `SVX_STACK`) picks a stack by name, which is how one checkout runs two stacks; while two run, commands need it. `--project` with `--name` targets a stack without reading any config.
@@ -166,11 +167,25 @@ Exit codes: 0 success, 1 a service failed or timed out, 2 a config or usage erro
 
 ## Windows and sessions
 
-`svx up` adds the stack's windows to your current session, in the background, so your current window keeps focus. Outside tmux it needs `--session <name>`, an existing session to add the windows to, since svx never creates sessions. Scripts and launchers that don't run in a pane use this. A running stack stays in the session it started in, whichever session a later command runs from. Other commands, such as `down`, `restart` and the menu bar, work from anywhere.
+`svx up` adds the stack's windows to your current session, in the background, so your current window keeps focus. Outside tmux and ktrlr it needs `--session <name>`, an existing session to add the windows to, since svx never creates sessions. Scripts and launchers that don't run in a pane use this. A running stack stays in the session it started in, whichever session a later command runs from. Other commands, such as `down`, `restart` and the menu bar, work from anywhere.
 
 svx finds its windows by the `@svx_stack` and `@svx_service` window options, not by name, so your own windows are never touched.
 
 Each window is named after its service. Set `settings.window_name` to change that: it renders once per service with the same template values as `run`, so `"shop.{{ .service.name }}"` gives windows such as `shop.api`. The name is only for display, so `.` and `:` are fine, and `#` shows as typed rather than as a tmux format. A name that renders empty, has control characters, or repeats another service's name is a config error. `svx config` shows each service's `window`. `svx restart` keeps a window's existing name. `svx down` closes only the stack's windows and never kills a session.
+
+## ktrlr sessions
+
+In a shell inside a ktrlr session (`KTRLR_SESSION` is set) and not in tmux, `svx up` runs each service in its own herdr-core terminal and labels it so ktrlr shows it as a tab in that session. The stack's session is recorded as `ktrlr:<session id>`, so `status`, `logs`, `restart`, `down` and the menu bar find its terminals from any shell. To start a stack in a ktrlr session from outside it, pass `--session ktrlr:<session id>`.
+
+svx talks to the ktrlr core through `hc connect`, one call at a time, and sets `HC_SESSION=ktrlr` when it is unset so that commands run outside ktrlr reach the same core. Each terminal carries the labels `svx.stack` and `svx.service`, which svx uses to find it, and `ktrlr.space` and `ktrlr.tab`, which place it as a tab. Terminals have no parent, so services outlive the shell that ran `svx up`.
+
+Where the backends differ:
+
+- With `backend: auto`, a tmux pane wins over a ktrlr session, so tmux running in a ktrlr tab keeps using tmux. `backend: ktrlr` (or `SVX_BACKEND=ktrlr`) only starts stacks in ktrlr sessions, `backend: tmux` only in tmux. A stack always stays where it started.
+- hc cannot pipe a terminal's output to a file, so `settings.logs` is turned off for a ktrlr stack with a warning. `svx logs` reads the terminal's history and `-f` is not available.
+- hc cannot rerun a command in a terminal, so `svx restart` and a repeat `up` of a dead service replace its terminal, and the tab, with a new one.
+- An exited service's terminal stays on record, with its exit code and history, until `svx down` removes it. ktrlr closes its tab when the program exits.
+- ktrlr keeps the terminals it shows as tabs, and hc replaces a program killed by a signal with a shell. So inside an hc terminal the `_run` shim stays the service's parent, absorbs the stop signal and exits normally, as it does when `retries` is set.
 
 ## Menu bar
 
@@ -195,7 +210,7 @@ To opt out, set `menubar.enabled: false` in the user config, or `settings.menuba
 - `lock` -- taken while allocating slots.
 - `menubar.lock` and `menubar.log` -- the menu bar's single-instance lock and its log when run by launchd.
 
-tmux is the source of truth for what is running. A stack is running while its session holds at least one of its tagged windows. Records that tmux contradicts are marked down whenever svx reads them.
+tmux, or the ktrlr core for a ktrlr stack, is the source of truth for what is running. A stack is running while its session holds at least one of its tagged windows. Records that the multiplexer contradicts are marked down whenever svx reads them.
 
 ## Layout
 
@@ -208,6 +223,8 @@ The code follows ports and adapters:
 | `internal/adapters/yamlproject` | Finds, merges and maps `svx.yaml`                                                                                              |
 | `internal/adapters/statefs`     | State directory, flock, atomic writes                                                                                          |
 | `internal/adapters/tmux`        | The tmux binary                                                                                                                |
+| `internal/adapters/ktrlr`       | herdr-core terminals in a ktrlr session, through `hc connect`                                                                  |
+| `internal/adapters/muxroute`    | Sends each call to tmux or ktrlr by its session or window id, and picks the backend for a new stack                            |
 | `internal/adapters/readiness`   | HTTP, TCP, command and output readiness probes                                                                                 |
 | `internal/adapters/menubar`     | The macOS menu bar app and its launchd login item                                                                              |
 | `internal/adapters/system`      | Signals, port probes, files, browser, secrets                                                                                  |
@@ -223,6 +240,12 @@ mise run lint
 
 Tests never touch your tmux server or state: they use `tmux -L svx-test-<random> -f /dev/null`, `SVX_TMUX_SOCKET`, `SVX_TMUX_CONFIG` and `SVX_STATE_DIR`.
 
+The ktrlr adapter's tests against a real core are opt-in, because ktrlr makes a new space for any session id it does not know, so they have to use your own session and briefly add tabs to it. From a shell inside a ktrlr session:
+
+```bash
+SVX_KTRLR_INTEGRATION=1 go test -count=1 -run Integration ./internal/adapters/ktrlr/
+```
+
 ## Differences from the spec
 
 - YAML instead of TOML: `svx.yaml` and `svx.local.yaml`.
@@ -237,4 +260,6 @@ Tests never touch your tmux server or state: they use `tmux -L svx-test-<random>
 - `svx restart` re-renders the config against the recorded slot, so config edits apply without moving ports.
 - `svx logs` takes `-n` to limit output to the last lines.
 - `settings.logs` defaults to false. `ready.output` reads the window's tmux history instead of the log file, so it works either way.
-- The public record adds `dir`, `menubar`, `service_order` and per-service `oneshot` fields. `session` is the session `up` ran from.
+- The public record adds `dir`, `menubar`, `service_order` and per-service `oneshot` fields. `session` is the session `up` ran from: a tmux session name, or `ktrlr:<session id>`.
+- The spec only knows tmux. svx can also run a stack's services as terminals in a ktrlr session, one tab per service; see [ktrlr sessions](#ktrlr-sessions). There, `settings.logs` is not available, a restart replaces a service's terminal instead of respawning it in place, and the `_run` shim does not `exec` the service's command.
+- `svx doctor` checks `hc` instead of requiring tmux when it runs in a ktrlr session.

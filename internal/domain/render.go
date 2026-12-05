@@ -26,7 +26,8 @@ type RenderInput struct {
 	ID   Identity
 	Root string
 	Slot int
-	// Session is the tmux session the stack runs in.
+	// Session is the session the stack runs in: a tmux session name, or
+	// ktrlr:<session id>.
 	Session string
 	Ports   PortTable
 	Environ map[string]string

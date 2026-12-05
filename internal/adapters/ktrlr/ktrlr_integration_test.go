@@ -1,6 +1,7 @@
 package ktrlr
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"os"
@@ -67,7 +68,7 @@ func TestIntegrationLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartWindow: %v", err)
 	}
-	t.Cleanup(func() { _ = c.KillWindow(t.Context(), id) })
+	t.Cleanup(func() { _ = c.KillWindow(context.Background(), id) })
 
 	live := waitForWindow(t, c, session, stack, func(w app.Window) bool { return !w.Dead && w.PanePID > 0 })
 	if live.ID != id || live.Name != "echo" {
@@ -114,7 +115,7 @@ func TestIntegrationExitCodeStays(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartWindow: %v", err)
 	}
-	t.Cleanup(func() { _ = c.KillWindow(t.Context(), id) })
+	t.Cleanup(func() { _ = c.KillWindow(context.Background(), id) })
 
 	dead := waitForWindow(t, c, session, stack, func(w app.Window) bool { return w.Dead })
 	if dead.ExitCode != 3 {

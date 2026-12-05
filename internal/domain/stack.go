@@ -27,9 +27,9 @@ type Stack struct {
 	Root string
 	Dir  string
 	Slot int
-	// Session is the tmux session holding the stack's windows: the one
-	// `svx up` ran in when inside tmux, else the stack's own
-	// (Identity.Session).
+	// Session holds the stack's windows: the tmux session or ktrlr
+	// session ("ktrlr:<session id>") `svx up` ran in, or the one it was
+	// given with --session.
 	Session   string
 	Status    StackStatus
 	StartedAt time.Time
