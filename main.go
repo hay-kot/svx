@@ -17,6 +17,8 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v3"
 
+	"github.com/hay-kot/svx/internal/adapters/ktrlr"
+	"github.com/hay-kot/svx/internal/adapters/muxroute"
 	"github.com/hay-kot/svx/internal/adapters/readiness"
 	"github.com/hay-kot/svx/internal/adapters/statefs"
 	"github.com/hay-kot/svx/internal/adapters/system"
@@ -102,7 +104,7 @@ func run() int {
 
 	root := &cli.Command{
 		Name:                  "svx",
-		Usage:                 "run a repo's dev services as windows in a tmux session, one session per stack",
+		Usage:                 "run a repo's dev services as windows in a tmux session or tabs in a ktrlr session",
 		Version:               build(),
 		EnableShellCompletion: true,
 		Flags: []cli.Flag{
@@ -232,8 +234,17 @@ func wire(deps *commands.Deps, cfg config.Config) error {
 		exe = resolved
 	}
 
-	mux := tmux.FromEnv()
+	backend := os.Getenv("SVX_BACKEND")
+	if backend == "" {
+		backend = cfg.Backend
+	}
+	prefer, err := muxroute.ParseBackend(backend)
+	if err != nil {
+		return err
+	}
+	mux := &muxroute.Router{Tmux: tmux.FromEnv(), Ktrlr: ktrlr.FromEnv(), Prefer: prefer}
 	deps.Config = cfg
+	deps.Mux = mux
 	deps.App = &app.App{
 		Projects:   yamlproject.Repository{Projects: cfg.Projects},
 		Store:      store,

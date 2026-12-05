@@ -5,6 +5,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/hay-kot/svx/internal/adapters/muxroute"
 	"github.com/hay-kot/svx/internal/app"
 	"github.com/hay-kot/svx/internal/config"
 )
@@ -26,6 +27,8 @@ type Flags struct {
 type Deps struct {
 	App    *app.App
 	Config config.Config
+	// Mux is App.Mux, for the commands that ask which backend is active.
+	Mux *muxroute.Router
 }
 
 // stackFlags select a stack other than the current checkout's default.

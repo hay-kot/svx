@@ -19,8 +19,9 @@ type UpRequest struct {
 	// NoWait starts windows in dependency order without waiting for
 	// readiness.
 	NoWait bool
-	// Session names an existing tmux session to start in, in place of the
-	// one svx runs from. It lets up run from outside tmux.
+	// Session names an existing session to start in, in place of the one
+	// svx runs from: a tmux session name or ktrlr:<session id>. It lets up
+	// run from outside tmux and ktrlr.
 	Session string
 }
 
@@ -50,10 +51,11 @@ type Outcome struct {
 	Elapsed time.Duration
 }
 
-// errOutsideTmux is returned by Up when svx does not run in a pane on its
-// tmux server and no session is named. svx never creates sessions: a
-// stack's windows go in the session up runs from, or the one it is given.
-var errOutsideTmux = errors.New("svx up runs inside tmux, run it in a tmux session or name one with --session")
+// errOutside is returned by Up when svx runs neither in a pane on its tmux
+// server nor in a ktrlr session, and no session is named. svx never
+// creates sessions: a stack's windows go in the session up runs from, or
+// the one it is given.
+var errOutside = errors.New("svx up runs inside tmux or a ktrlr session, run it in one or name a session with --session")
 
 // Up brings a stack up in the named session, or else the session it runs
 // from. It is safe to repeat: running windows are left alone and only
@@ -106,7 +108,7 @@ func (a *App) upSession(ctx context.Context, named string) (string, error) {
 			return "", err
 		}
 		if !exists {
-			return "", usage(fmt.Errorf("tmux session %q not found, svx never creates sessions", named))
+			return "", usage(fmt.Errorf("session %q not found, svx never creates sessions", named))
 		}
 		return named, nil
 	}
@@ -115,7 +117,7 @@ func (a *App) upSession(ctx context.Context, named string) (string, error) {
 		return "", err
 	}
 	if !inside {
-		return "", usage(errOutsideTmux)
+		return "", usage(errOutside)
 	}
 	return session, nil
 }

@@ -34,7 +34,7 @@ func NewLogsCmd(flags *Flags, deps *Deps) *LogsCmd {
 func (cmd *LogsCmd) Register(app *cli.Command) *cli.Command {
 	app.Commands = append(app.Commands, &cli.Command{
 		Name:      "logs",
-		Usage:     "print a service's log, or its window's scrollback when logs are off",
+		Usage:     "print a service's log, or its window's history when there is no log file",
 		ArgsUsage: "<service>",
 		Flags: append(cmd.stack.flags(),
 			&cli.BoolFlag{Name: "follow", Aliases: []string{"f"}, Usage: "keep printing as the log grows", Destination: &cmd.follow},
@@ -57,7 +57,7 @@ func (cmd *LogsCmd) run(ctx context.Context, c *cli.Command) error {
 	}
 	if log.File == "" {
 		if cmd.follow {
-			return errors.New("-f needs a log file: set settings.logs: true")
+			return errors.New("-f needs a log file: set settings.logs: true, which only tmux stacks support")
 		}
 		out := bufio.NewWriter(os.Stdout)
 		if err := cmd.writeTail(log.Scrollback, out); err != nil {

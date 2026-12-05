@@ -301,7 +301,7 @@ func (a *App) place(ctx context.Context, def domain.Definition, id domain.Identi
 }
 
 func (a *App) render(r resolved, slot int, session string, ports domain.PortTable, environ map[string]string) (domain.Stack, error) {
-	return domain.Render(domain.RenderInput{
+	stack, err := domain.Render(domain.RenderInput{
 		Def:     r.project.Def,
 		ID:      r.id,
 		Root:    r.project.Root,
@@ -312,6 +312,30 @@ func (a *App) render(r resolved, slot int, session string, ports domain.PortTabl
 		Secrets: a.Secrets,
 		Now:     a.Now().UTC().Truncate(time.Second),
 	})
+	if err != nil {
+		return stack, err
+	}
+	a.dropLogs(&stack)
+	return stack, nil
+}
+
+// dropLogs turns settings.logs off for a stack whose session cannot pipe
+// window output to a file, so its services' output comes from Capture
+// instead of a log file nothing writes.
+func (a *App) dropLogs(stack *domain.Stack) {
+	if a.Mux.Logs(stack.Session) {
+		return
+	}
+	dropped := false
+	for i := range stack.Services {
+		if stack.Services[i].LogFile != "" {
+			stack.Services[i].LogFile = ""
+			dropped = true
+		}
+	}
+	if dropped {
+		a.emit(Event{Kind: EventWarning, Service: "", Detail: "settings.logs is not supported in " + stack.Session + ", svx logs reads each window's history instead", Elapsed: 0})
+	}
 }
 
 // slotPorts recomputes a stack's ports for a known slot, keeping auto ports

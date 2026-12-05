@@ -62,7 +62,7 @@ func (cmd *RunCmd) run(ctx context.Context, c *cli.Command) error {
 	if err := os.Chdir(plan.Dir); err != nil {
 		return fmt.Errorf("service directory %s: %w", plan.Dir, err)
 	}
-	if plan.Retries == 0 {
+	if plan.Retries == 0 && !plan.Supervise {
 		return syscall.Exec(plan.Argv[0], plan.Argv, plan.Env) //nolint:gosec // running the configured command is the point
 	}
 
