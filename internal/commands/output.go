@@ -189,6 +189,8 @@ type jsonStack struct {
 	Slot     int           `json:"slot"`
 	Status   string        `json:"status"`
 	Services []jsonService `json:"services"`
+	// Error says why the stack's live state is unknown.
+	Error string `json:"error,omitempty"`
 }
 
 func toJSONStack(v app.StackView) jsonStack {
@@ -202,6 +204,9 @@ func toJSONStack(v app.StackView) jsonStack {
 		Slot:     s.Slot,
 		Status:   string(s.Status),
 		Services: make([]jsonService, 0, len(v.Services)),
+	}
+	if v.Err != nil {
+		out.Error = v.Err.Error()
 	}
 	for _, sv := range v.Services {
 		js := jsonService{

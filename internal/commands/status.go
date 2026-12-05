@@ -96,7 +96,11 @@ func (cmd *LsCmd) run(ctx context.Context, _ *cli.Command) error {
 		s := v.Stack
 		status := st.dim(string(s.Status))
 		services := "-"
-		if s.Status == domain.StackUp {
+		switch {
+		case v.Err != nil:
+			status = st.dim("unknown")
+			services = v.Err.Error()
+		case s.Status == domain.StackUp:
 			status = st.green(string(s.Status))
 			services = fmt.Sprintf("%d/%d running", v.Running(), len(v.Services))
 		}

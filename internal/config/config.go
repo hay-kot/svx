@@ -17,6 +17,9 @@ type Config struct {
 	LogLevel string        `yaml:"log_level"`
 	LogFile  string        `yaml:"log_file"`
 	MenuBar  MenuBarConfig `yaml:"menubar"`
+	// Backend picks where a new stack's windows run: auto, tmux or ktrlr.
+	// SVX_BACKEND overrides it. A running stack stays where it started.
+	Backend string `yaml:"backend"`
 	// Projects maps a checkout to an svx.yaml kept outside the repo, for
 	// checkouts without their own. A key is a full path, a directory name,
 	// or a glob; see yamlproject.Repository for the match order. Values
@@ -38,6 +41,7 @@ func Default() Config {
 		LogLevel: "info",
 		LogFile:  "",
 		MenuBar:  MenuBarConfig{Enabled: true},
+		Backend:  "auto",
 		Projects: nil,
 	}
 }

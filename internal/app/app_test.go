@@ -480,6 +480,36 @@ func TestPlanRunEnvLayering(t *testing.T) {
 	if !strings.Contains(plan.Banner, "on 3000") {
 		t.Errorf("banner = %q", plan.Banner)
 	}
+	if plan.Supervise {
+		t.Error("plan supervises in a tmux pane")
+	}
+
+	inherited := map[string]string{"TMUX": "pane-tmux", "TMUX_PANE": "%3", "HC_TERMINAL_ID": "t5"}
+	if plan, _ := a.PlanRun("shop--one", "api", 42, inherited); plan.Supervise {
+		t.Error("plan supervises in a tmux pane whose server started in an hc terminal")
+	}
+}
+
+func TestPlanRunInHCTerminalSupervisesAndKeepsItsOwnIDs(t *testing.T) {
+	a, f := newTestApp(t, testDef(svc("api", 3000)))
+	_ = f.store.Save(domain.Stack{
+		ID:       ident("one"),
+		Status:   domain.StackUp,
+		Snapshot: map[string]string{"HC_TERMINAL_ID": "t1", "HC_SCOPE": "up-scope", "KTRLR_SESSION": "m/s-1"},
+		Services: []domain.Service{{Name: "api", Run: "go run ./api", Dir: "/src/shop/api"}},
+	})
+
+	plan, err := a.PlanRun("shop--one", "api", 42, map[string]string{"HC_TERMINAL_ID": "t9", "HC_SCOPE": "own-scope"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.Supervise {
+		t.Error("plan execs in an hc terminal")
+	}
+	want := []string{"HC_SCOPE=own-scope", "HC_TERMINAL_ID=t9", "KTRLR_SESSION=m/s-1"}
+	if !slices.Equal(plan.Env, want) {
+		t.Errorf("env = %v, want %v", plan.Env, want)
+	}
 }
 
 func TestUpUnknownServiceIsUsageError(t *testing.T) {
@@ -631,5 +661,75 @@ func TestTwoStacksRunningFromCheckoutNeedName(t *testing.T) {
 	}
 	if got := f.mux.startedNames(); len(got) != 2 {
 		t.Errorf("started = %v, want nothing beyond the two named stacks", got)
+	}
+}
+
+func TestUpTurnsLogsOffWhereWindowsCannotPipeOutput(t *testing.T) {
+	def := testDef(svc("api", 8080))
+	def.Settings.Logs = true
+	a, f := newTestApp(t, def)
+	f.mux.addSession("ktrlr:s-1")
+	f.mux.current = "ktrlr:s-1"
+	f.mux.noLogs = map[string]bool{"ktrlr:s-1": true}
+	var warnings []string
+	a.Events = func(e Event) {
+		if e.Kind == EventWarning {
+			warnings = append(warnings, e.Detail)
+		}
+	}
+
+	up := mustUp(t, a, UpRequest{Target: target("one")})
+	if f.mux.started[0].LogFile != "" {
+		t.Errorf("window spec LogFile = %q, want none", f.mux.started[0].LogFile)
+	}
+	saved, _, _ := f.store.Load(up.Stack.ID)
+	if api, _ := saved.Service("api"); api.LogFile != "" {
+		t.Errorf("saved LogFile = %q, want none", api.LogFile)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "settings.logs") {
+		t.Errorf("warnings = %q", warnings)
+	}
+
+	log, err := a.ServiceLog(t.Context(), target("one"), "api")
+	if err != nil || log.File != "" {
+		t.Errorf("ServiceLog = %+v, %v, want scrollback", log, err)
+	}
+}
+
+func TestUpKeepsLogsWhereWindowsPipeOutput(t *testing.T) {
+	def := testDef(svc("api", 8080))
+	def.Settings.Logs = true
+	a, f := newTestApp(t, def)
+	mustUp(t, a, UpRequest{Target: target("one")})
+	if f.mux.started[0].LogFile == "" {
+		t.Error("window spec has no LogFile")
+	}
+}
+
+// A stack whose multiplexer cannot be reached must not stop other stacks
+// from listing or starting.
+func TestUnreachableStackDoesNotBlockOthers(t *testing.T) {
+	a, f := newTestApp(t, testDef(svc("api", 8080)))
+	f.mux.addSession("ktrlr:s-1")
+	f.mux.current = "ktrlr:s-1"
+	mustUp(t, a, UpRequest{Target: target("one")})
+	f.mux.unreachable = map[string]error{"ktrlr:s-1": errors.New("hc connect: core not running")}
+
+	f.mux.current = "work"
+	two := mustUp(t, a, UpRequest{Target: target("two")})
+	if two.Stack.Slot == 0 {
+		t.Errorf("two took slot 0, which the unreachable stack may still hold")
+	}
+
+	views, err := a.List(t.Context())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	errs := map[string]error{}
+	for _, v := range views {
+		errs[v.Stack.ID.Stack] = v.Err
+	}
+	if errs["one"] == nil || errs["two"] != nil || len(views) != 2 {
+		t.Fatalf("views errs = %v, want only one unreachable", errs)
 	}
 }

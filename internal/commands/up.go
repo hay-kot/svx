@@ -33,7 +33,7 @@ func (cmd *UpCmd) Register(app *cli.Command) *cli.Command {
 		ArgsUsage: "[service...]",
 		Flags: append(cmd.stack.flags(),
 			&cli.BoolFlag{Name: "no-wait", Usage: "start windows in dependency order without waiting for readiness", Destination: &cmd.noWait},
-			&cli.StringFlag{Name: "session", Usage: "start in this existing tmux session instead of the current one, so up can run outside tmux", Destination: &cmd.session},
+			&cli.StringFlag{Name: "session", Usage: "start in this existing session instead of the current one, so up can run outside tmux or ktrlr: a tmux session name or ktrlr:<session id>", Destination: &cmd.session},
 		),
 		Action: cmd.run,
 	})

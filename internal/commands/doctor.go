@@ -13,6 +13,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/hay-kot/svx/internal/adapters/menubar"
+	"github.com/hay-kot/svx/internal/adapters/muxroute"
 	"github.com/hay-kot/svx/internal/app"
 	"github.com/hay-kot/svx/internal/domain"
 )
@@ -37,7 +38,7 @@ func NewDoctorCmd(flags *Flags, deps *Deps) *DoctorCmd {
 func (cmd *DoctorCmd) Register(app *cli.Command) *cli.Command {
 	app.Commands = append(app.Commands, &cli.Command{
 		Name:   "doctor",
-		Usage:  "check tmux, the state directory, stale stacks and the menu bar",
+		Usage:  "check tmux or hc, the state directory, stale stacks and the menu bar",
 		Flags:  cmd.stack.flags(),
 		Action: cmd.run,
 	})
@@ -68,14 +69,8 @@ func (cmd *DoctorCmd) run(ctx context.Context, _ *cli.Command) error {
 	}
 
 	a := cmd.deps.App
-	if v, err := a.Mux.Version(ctx); err != nil {
-		add(checkFail, "tmux", err.Error()+"; install tmux 3.2 or newer")
-	} else if major, minor, ok := parseTmuxVersion(v); !ok {
-		add(checkWarn, "tmux", v+" (could not read the version, need 3.2 or newer)")
-	} else if major < minTmux[0] || (major == minTmux[0] && minor < minTmux[1]) {
-		add(checkFail, "tmux", fmt.Sprintf("%s is older than %d.%d; upgrade tmux", v, minTmux[0], minTmux[1]))
-	} else {
-		add(checkPass, "tmux", v)
+	if b, ok := a.Mux.(backends); ok {
+		backendChecks(ctx, b, add)
 	}
 
 	if err := writable(a.Store.Dir()); err != nil {
@@ -123,6 +118,55 @@ func (cmd *DoctorCmd) run(ctx context.Context, _ *cli.Command) error {
 		}
 	}
 	return nil
+}
+
+// backends is what doctor asks of the multiplexer router.
+type backends interface {
+	Active(ctx context.Context) (muxroute.Backend, error)
+	CurrentSession(ctx context.Context) (string, bool, error)
+	VersionOf(ctx context.Context, b muxroute.Backend) (string, error)
+	Preference() muxroute.Backend
+}
+
+// backendChecks reports where `svx up` would start a stack, then checks
+// the tools it needs. tmux is only required when svx is not in a ktrlr
+// session, and hc only when it is.
+func backendChecks(ctx context.Context, mux backends, add func(checkStatus, string, string)) {
+	active, err := mux.Active(ctx)
+	if err != nil {
+		add(checkFail, "backend", err.Error())
+	}
+	switch active {
+	case muxroute.Tmux, muxroute.Ktrlr:
+		session, _, _ := mux.CurrentSession(ctx)
+		add(checkInfo, "backend", fmt.Sprintf("%s, session %s", active, session))
+	default:
+		add(checkInfo, "backend", fmt.Sprintf("not in a tmux pane or a ktrlr session (preference %s), svx up needs --session", mux.Preference()))
+	}
+
+	missingTmux := checkFail
+	if active == muxroute.Ktrlr {
+		missingTmux = checkWarn
+	}
+	if v, err := mux.VersionOf(ctx, muxroute.Tmux); err != nil {
+		add(missingTmux, "tmux", err.Error()+"; install tmux 3.2 or newer")
+	} else if major, minor, ok := parseTmuxVersion(v); !ok {
+		add(checkWarn, "tmux", v+" (could not read the version, need 3.2 or newer)")
+	} else if major < minTmux[0] || (major == minTmux[0] && minor < minTmux[1]) {
+		add(missingTmux, "tmux", fmt.Sprintf("%s is older than %d.%d; upgrade tmux", v, minTmux[0], minTmux[1]))
+	} else {
+		add(checkPass, "tmux", v)
+	}
+
+	v, err := mux.VersionOf(ctx, muxroute.Ktrlr)
+	switch {
+	case err == nil:
+		add(checkPass, "hc", v)
+	case active == muxroute.Ktrlr:
+		add(checkFail, "hc", err.Error()+"; ktrlr sessions need hc on PATH")
+	default:
+		add(checkInfo, "hc", "not found, only needed in ktrlr sessions")
+	}
 }
 
 func (cmd *DoctorCmd) menuBarChecks(ctx context.Context, add func(checkStatus, string, string)) {

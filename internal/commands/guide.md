@@ -12,8 +12,8 @@ reference is at the end.
 3. Run `svx config` after every edit. It renders the whole file for this
    checkout's stack, with real ports, without starting anything. Template
    errors name the key they came from.
-4. Run `svx up`, then `svx status`. Outside tmux, `svx up` needs
-   `--session <name>`, an existing tmux session to add the windows to. When a service fails, `svx logs <service>`
+4. Run `svx up`, then `svx status`. Outside tmux and ktrlr, `svx up` needs
+   `--session <name>`, an existing tmux session or `ktrlr:<session id>` to add the windows to. When a service fails, `svx logs <service>`
    shows why.
 5. `svx down` stops the stack.
 
@@ -157,7 +157,7 @@ Template values:
 | ------------------------------------------------ | ----------------------------------- |
 | `.project.name`, `.project.root`                 | Project name and checkout root      |
 | `.stack.name`, `.stack.slot`, `.stack.dir`       | Stack identity and data directory   |
-| `.stack.session`                                 | The tmux session the stack runs in  |
+| `.stack.session`                                 | The stack's session (`ktrlr:<id>` in ktrlr) |
 | `.service.name`                                  | The service being rendered          |
 | `.port`, `.ports.<name>`                         | This service's ports                |
 | `.vars.<name>`                                   | A value from `vars`                 |

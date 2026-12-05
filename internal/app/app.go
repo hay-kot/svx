@@ -155,11 +155,9 @@ func (a *App) checkoutStack(ctx context.Context, project, root string) (string, 
 			continue
 		}
 		if rec.Status == domain.StackUp {
-			ok, err := a.stackAlive(ctx, &rec)
-			if err != nil {
-				return "", err
-			}
-			if ok {
+			// A stack whose multiplexer cannot be reached counts as known
+			// but not running; commands that act on it report the error.
+			if ok, err := a.stackAlive(ctx, &rec); err == nil && ok {
 				alive = append(alive, rec)
 			}
 		}
@@ -213,8 +211,8 @@ func noStack(id domain.Identity) error {
 	return usage(fmt.Errorf("no stack %s on record, start it with `svx up`", id))
 }
 
-// startGrace covers the gap between `up` saving a record and tmux having the
-// session: the record is written under the lock, the session only once the
+// startGrace covers the gap between `up` saving a record and the
+// multiplexer having the session: the record is written under the lock, the session only once the
 // first window starts. A record inside the grace still holds its slot, and
 // is not marked down on disk, so a concurrent `up` cannot take the same slot.
 const startGrace = 30 * time.Second
@@ -224,9 +222,9 @@ func (a *App) starting(stack domain.Stack) bool {
 }
 
 // stackWindows lists a stack's windows. The stack is alive while its session
-// holds at least one. When a record says up but tmux disagrees, the stack
-// reads as down, and outside the start grace the record is marked down too.
-// tmux is the source of truth.
+// holds at least one. When a record says up but the multiplexer disagrees,
+// the stack reads as down, and outside the start grace the record is marked
+// down too. The multiplexer is the source of truth.
 func (a *App) stackWindows(ctx context.Context, stack *domain.Stack) ([]Window, bool, error) {
 	var windows []Window
 	if stack.Session != "" {
@@ -301,7 +299,7 @@ func (a *App) place(ctx context.Context, def domain.Definition, id domain.Identi
 }
 
 func (a *App) render(r resolved, slot int, session string, ports domain.PortTable, environ map[string]string) (domain.Stack, error) {
-	return domain.Render(domain.RenderInput{
+	stack, err := domain.Render(domain.RenderInput{
 		Def:     r.project.Def,
 		ID:      r.id,
 		Root:    r.project.Root,
@@ -312,6 +310,30 @@ func (a *App) render(r resolved, slot int, session string, ports domain.PortTabl
 		Secrets: a.Secrets,
 		Now:     a.Now().UTC().Truncate(time.Second),
 	})
+	if err != nil {
+		return stack, err
+	}
+	a.dropLogs(&stack)
+	return stack, nil
+}
+
+// dropLogs turns settings.logs off for a stack whose session cannot pipe
+// window output to a file, so its services' output comes from Capture
+// instead of a log file nothing writes.
+func (a *App) dropLogs(stack *domain.Stack) {
+	if a.Mux.Logs(stack.Session) {
+		return
+	}
+	dropped := false
+	for i := range stack.Services {
+		if stack.Services[i].LogFile != "" {
+			stack.Services[i].LogFile = ""
+			dropped = true
+		}
+	}
+	if dropped {
+		a.emit(Event{Kind: EventWarning, Service: "", Detail: "settings.logs is not supported in " + stack.Session + ", svx logs reads each window's history instead", Elapsed: 0})
+	}
 }
 
 // slotPorts recomputes a stack's ports for a known slot, keeping auto ports

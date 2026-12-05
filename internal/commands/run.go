@@ -22,7 +22,8 @@ const retryDelay = time.Second
 
 // RunCmd implements the hidden `_run` shim each window runs. It reads the
 // recorded stack, so commands and environment values never pass through
-// tmux's command line, then execs the service's command.
+// the multiplexer's command line, then execs the service's command, or
+// runs it as a child when it retries or supervises.
 type RunCmd struct {
 	flags *Flags
 	deps  *Deps
@@ -37,7 +38,7 @@ func NewRunCmd(flags *Flags, deps *Deps) *RunCmd {
 func (cmd *RunCmd) Register(app *cli.Command) *cli.Command {
 	app.Commands = append(app.Commands, &cli.Command{
 		Name:      "_run",
-		Usage:     "run one service; used inside tmux windows",
+		Usage:     "run one service; used inside svx's windows",
 		ArgsUsage: "<project--stack> <service>",
 		Hidden:    true,
 		Action:    cmd.run,
@@ -62,7 +63,7 @@ func (cmd *RunCmd) run(ctx context.Context, c *cli.Command) error {
 	if err := os.Chdir(plan.Dir); err != nil {
 		return fmt.Errorf("service directory %s: %w", plan.Dir, err)
 	}
-	if plan.Retries == 0 {
+	if execs(plan) {
 		return syscall.Exec(plan.Argv[0], plan.Argv, plan.Env) //nolint:gosec // running the configured command is the point
 	}
 
@@ -79,6 +80,11 @@ func (cmd *RunCmd) run(ctx context.Context, c *cli.Command) error {
 	}
 	return nil
 }
+
+// execs reports whether the shim replaces itself with the command. It
+// stays the command's parent to retry it, or when the plan asks it to
+// supervise.
+func execs(plan app.RunPlan) bool { return plan.Retries == 0 && !plan.Supervise }
 
 // runWithRetries runs plan's command and reruns it after a non-zero exit,
 // up to plan.Retries times. It stops early once a signal arrives on stop.

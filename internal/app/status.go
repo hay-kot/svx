@@ -6,7 +6,7 @@ import (
 	"github.com/hay-kot/svx/internal/domain"
 )
 
-// ServiceState is what tmux says about a service right now.
+// ServiceState is what the multiplexer says about a service right now.
 type ServiceState string
 
 const (
@@ -32,6 +32,10 @@ type ServiceView struct {
 type StackView struct {
 	Stack    domain.Stack
 	Services []ServiceView
+	// Err is set when the stack's multiplexer could not be asked, such as
+	// a ktrlr stack while ktrlr is not running. Services then carry no
+	// live state.
+	Err error
 }
 
 // Running counts services that are alive.
@@ -68,7 +72,7 @@ func (a *App) List(ctx context.Context) ([]StackView, error) {
 	for _, rec := range records {
 		v, err := a.view(ctx, rec)
 		if err != nil {
-			return nil, err
+			v = StackView{Stack: rec, Services: nil, Err: err}
 		}
 		views = append(views, v)
 	}
