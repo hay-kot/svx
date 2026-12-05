@@ -58,8 +58,9 @@ func (f *fakeCaller) methods() []string {
 }
 
 const (
-	testStack = "shop--a"
-	runMethod = "terminal.run"
+	testStack   = "shop--a"
+	runMethod   = "terminal.run"
+	testSession = "ktrlr:s"
 )
 
 func newTestClient(rpc Caller, env map[string]string) *Client {
@@ -117,6 +118,7 @@ func TestStartWindowLabelsTheTerminalAsATab(t *testing.T) {
 			"ktrlr.space": "s-dd1",
 			"ktrlr.tab":   "s-dd1:svx.shop--a.web",
 			"ktrlr.seen":  "0",
+			"ktrlr.keep":  "0",
 		},
 		NoParent: true,
 		NoNotify: true,
@@ -130,7 +132,7 @@ func TestStartWindowNamesTheTerminalAfterStackAndService(t *testing.T) {
 	rpc := newFakeCaller()
 	rpc.results[runMethod] = `{"address":"t1"}`
 	c := newTestClient(rpc, nil)
-	if _, err := c.StartWindow(t.Context(), app.WindowSpec{Session: "ktrlr:s", Stack: "p--s", Service: "api"}); err != nil {
+	if _, err := c.StartWindow(t.Context(), app.WindowSpec{Session: testSession, Stack: "p--s", Service: "api"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok := rpc.calls[0].params.(runParams); !ok || got.Name != "p--s.api" {
@@ -226,7 +228,7 @@ func TestRespawnWindowReplacesTheTerminal(t *testing.T) {
 	rpc := newFakeCaller()
 	rpc.results[runMethod] = `{"address":"t9"}`
 	c := newTestClient(rpc, nil)
-	err := c.RespawnWindow(t.Context(), app.WindowSpec{Session: "ktrlr:s", Stack: "p--s", Service: "web", Window: "ktrlr:t7"})
+	err := c.RespawnWindow(t.Context(), app.WindowSpec{Session: testSession, Stack: "p--s", Service: "web", Window: "ktrlr:t7"})
 	if err != nil {
 		t.Fatalf("RespawnWindow: %v", err)
 	}
@@ -348,7 +350,7 @@ func TestStartWindowRetriesWithoutANameHCRefuses(t *testing.T) {
 		rpc.results[runMethod] = `{"address":"t8"}`
 		c := newTestClient(rpc, nil)
 
-		id, err := c.StartWindow(t.Context(), app.WindowSpec{Session: "ktrlr:s", Stack: "p--s", Service: "web"})
+		id, err := c.StartWindow(t.Context(), app.WindowSpec{Session: testSession, Stack: "p--s", Service: "web"})
 		if err != nil || id != "ktrlr:t8" {
 			t.Fatalf("%s: StartWindow = %q, %v", refusal.Kind, id, err)
 		}
@@ -365,10 +367,23 @@ func TestStartWindowDoesNotRetryOtherErrors(t *testing.T) {
 	rpc := newFakeCaller()
 	rpc.errs[runMethod] = &RPCError{Method: runMethod, Kind: "invalid_params", Message: "bad cwd"}
 	c := newTestClient(rpc, nil)
-	if _, err := c.StartWindow(t.Context(), app.WindowSpec{Session: "ktrlr:s", Stack: "p--s", Service: "web"}); err == nil {
+	if _, err := c.StartWindow(t.Context(), app.WindowSpec{Session: testSession, Stack: "p--s", Service: "web"}); err == nil {
 		t.Fatal("StartWindow hid an error")
 	}
 	if len(rpc.calls) != 1 {
 		t.Fatalf("calls = %d, want no retry", len(rpc.calls))
+	}
+}
+
+func TestStartWindowOptsOutOfKtrlrKeep(t *testing.T) {
+	rpc := newFakeCaller()
+	rpc.results[runMethod] = `{"address":"t1"}`
+	c := newTestClient(rpc, nil)
+	if _, err := c.StartWindow(t.Context(), app.WindowSpec{Session: testSession, Stack: "p--s", Service: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	params, ok := rpc.calls[0].params.(runParams)
+	if !ok || params.Labels["ktrlr.keep"] != "0" {
+		t.Fatalf("labels = %v, want ktrlr.keep=0 at create time", params.Labels)
 	}
 }

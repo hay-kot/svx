@@ -177,7 +177,7 @@ Each window is named after its service. Set `settings.window_name` to change tha
 
 In a shell inside a ktrlr session (`KTRLR_SESSION` is set) and not in tmux, `svx up` runs each service in its own herdr-core terminal and labels it so ktrlr shows it as a tab in that session. The stack's session is recorded as `ktrlr:<session id>`, so `status`, `logs`, `restart`, `down` and the menu bar find its terminals from any shell. To start a stack in a ktrlr session from outside it, pass `--session ktrlr:<session id>`.
 
-svx talks to the ktrlr core through `hc connect`, one call at a time, and sets `HC_SESSION=ktrlr` when it is unset so that commands run outside ktrlr reach the same core. Each terminal carries the labels `svx.stack` and `svx.service`, which svx uses to find it, and `ktrlr.space` and `ktrlr.tab`, which place it as a tab. Terminals have no parent, so services outlive the shell that ran `svx up`.
+svx talks to the ktrlr core through `hc connect`, one call at a time, and sets `HC_SESSION=ktrlr` when it is unset so that commands run outside ktrlr reach the same core. Each terminal carries the labels `svx.stack` and `svx.service`, which svx uses to find it, and `ktrlr.space` and `ktrlr.tab`, which place it as a tab, and `ktrlr.keep=0`, which asks ktrlr not to keep the terminal once its program ends. Terminals have no parent, so services outlive the shell that ran `svx up`.
 
 Where the backends differ:
 
@@ -186,7 +186,7 @@ Where the backends differ:
 - hc cannot rerun a command in a terminal, so `svx restart` and a repeat `up` of a dead service replace its terminal, and the tab, with a new one.
 - An exited service's terminal stays on record, with its exit code and history, until `svx down` removes it. ktrlr closes its tab when the program exits.
 - While ktrlr is not running, or `hc` is not on `PATH`, svx cannot ask about a ktrlr stack. `svx list` shows it as `unknown` with the reason, and it keeps its slot, so other stacks still list and start.
-- ktrlr keeps the terminals it shows as tabs, and hc replaces a program killed by a signal with a shell. So inside an hc terminal the `_run` shim stays the service's parent, absorbs the stop signal and exits normally, as it does when `retries` is set.
+- ktrlr v0.1.36 and older keep every terminal they show as a tab, and hc replaces a kept program that a signal ended with a shell. Later releases skip that for terminals labeled `ktrlr.keep=0`, which svx sets on each service terminal when it starts it. svx cannot tell which ktrlr adopted a terminal, so inside an hc terminal the `_run` shim still stays the service's parent, absorbs the stop signal and exits normally, as it does when `retries` is set.
 
 ## Menu bar
 
@@ -262,5 +262,5 @@ SVX_KTRLR_INTEGRATION=1 go test -count=1 -run Integration ./internal/adapters/kt
 - `svx logs` takes `-n` to limit output to the last lines.
 - `settings.logs` defaults to false. `ready.output` reads the window's tmux history instead of the log file, so it works either way.
 - The public record adds `dir`, `menubar`, `service_order` and per-service `oneshot` fields. `session` is the session `up` ran from: a tmux session name, or `ktrlr:<session id>`.
-- The spec only knows tmux. svx can also run a stack's services as terminals in a ktrlr session, one tab per service; see [ktrlr sessions](#ktrlr-sessions). There, `settings.logs` is not available, a restart replaces a service's terminal instead of respawning it in place, and the `_run` shim does not `exec` the service's command.
+- The spec only knows tmux. svx can also run a stack's services as terminals in a ktrlr session, one tab per service; see [ktrlr sessions](#ktrlr-sessions). There, `settings.logs` is not available, a restart replaces a service's terminal instead of respawning it in place, service terminals carry the `ktrlr.keep=0` label so ktrlr does not keep them, and the `_run` shim does not `exec` the service's command, which covers ktrlr v0.1.36 and older that ignore the label.
 - `svx doctor` checks `hc` instead of requiring tmux when it runs in a ktrlr session.

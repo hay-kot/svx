@@ -25,11 +25,13 @@ type RunPlan struct {
 	Supervise bool
 }
 
-// superviseIn reports whether the shim runs in an hc terminal. ktrlr sets
-// keep on every terminal it shows as a tab, and hc then treats a program
-// that a signal ended as lost and starts a shell in its place, so a
-// stopped service would come back as a live shell. A program that exits on
-// its own is final, which the shim does after absorbing the stop signal.
+// superviseIn reports whether the shim runs in an hc terminal. ktrlr
+// v0.1.36 and older set keep on every terminal they show as a tab, and hc
+// then treats a program that a signal ended as lost and starts a shell in
+// its place, so a stopped service would come back as a live shell. Newer
+// ktrlr honours the ktrlr.keep=0 label svx sets, but svx cannot tell which
+// version adopted the terminal. A program that exits on its own is final
+// with either, which the shim does after absorbing the stop signal.
 //
 // A tmux server started from an hc terminal passes HC_TERMINAL_ID on to
 // its panes, so a tmux pane, which always has TMUX_PANE, keeps the exec.
